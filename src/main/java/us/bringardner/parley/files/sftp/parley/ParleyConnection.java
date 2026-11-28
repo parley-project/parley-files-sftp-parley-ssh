@@ -29,6 +29,16 @@ class ParleyConnection implements SshConnection {
 	}
 
 	@Override
+	public boolean canRunSftpCommand() {
+		return true;
+	}
+
+	@Override
+	public SftpChannel openSftp(String command) throws IOException {
+		return new ParleySftpChannel(SftpClient.open(session, command));
+	}
+
+	@Override
 	public ExecResult exec(String command, long timeoutMs) throws IOException {
 		us.bringardner.parley.ssh.client.ExecResult r;
 		try {
