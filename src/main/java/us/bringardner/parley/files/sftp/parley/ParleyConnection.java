@@ -39,10 +39,20 @@ class ParleyConnection implements SshConnection {
 	}
 
 	@Override
+	public SftpChannel openSftp(String command, byte[] input) throws IOException {
+		return new ParleySftpChannel(SftpClient.open(session, command, input));
+	}
+
+	@Override
 	public ExecResult exec(String command, long timeoutMs) throws IOException {
+		return exec(command, null, timeoutMs);
+	}
+
+	@Override
+	public ExecResult exec(String command, byte[] stdin, long timeoutMs) throws IOException {
 		us.bringardner.parley.ssh.client.ExecResult r;
 		try {
-			r = session.exec(command, null, timeoutMs);
+			r = session.exec(command, stdin, timeoutMs);
 		} catch (java.net.SocketTimeoutException e) {
 			throw new IOException("Command did not finish within "+timeoutMs/1000+" s: "+command, e);
 		}

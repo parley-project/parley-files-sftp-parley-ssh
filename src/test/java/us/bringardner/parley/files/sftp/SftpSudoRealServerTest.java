@@ -105,4 +105,111 @@ public class SftpSudoRealServerTest {
 			f.disConnect();
 		}
 	}
+
+	// ---- a server whose sudo wants a password: -Dparley.sudo.pwtest.port, .user, .key and .password.
+	// The user has "ALL=(ALL) ALL" and "Defaults:user timestamp_timeout=0" in sudoers (sudo does not remember
+	// a password between tests); the secret.txt of /srv/rootonly is as above.
+
+	private static final String PW_PORT = System.getProperty("parley.sudo.pwtest.port");
+	private static final String PW_USER = System.getProperty("parley.sudo.pwtest.user", "pwtester");
+	private static final String PW_KEY = System.getProperty("parley.sudo.pwtest.key");
+	private static final String PW = System.getProperty("parley.sudo.pwtest.password");
+
+	private static SftpFileSourceFactory connectPw(String elevatePassword) throws IOException {
+		assumeTrue(PW_PORT != null && PW_KEY != null && PW != null, "no password-sudo server given (parley.sudo.pwtest.*)");
+		SftpFileSourceFactory f = new SftpFileSourceFactory();
+		f.setHost("127.0.0.1");
+		f.setPort(Integer.parseInt(PW_PORT));
+		f.setUser(PW_USER);
+		f.setPrivateKeyFileName(PW_KEY);
+		f.setStrictHostKeyChecking("no");
+		f.setImplementation("parley");
+		f.setElevate("true");
+		f.setElevatePassword(elevatePassword);
+		assertTrue(f.connect());
+		return f;
+	}
+
+	/** a prompter that answers with the answers given, and counts the questions */
+	private static final class Asker implements us.bringardner.parley.files.credentials.Credentials.Prompter {
+		final java.util.List<String> labels = new java.util.ArrayList<>();
+		final String[] answers;
+
+		Asker(String... answers) {
+			this.answers = answers;
+		}
+
+		@Override
+		public char[] ask(String label, us.bringardner.parley.files.credentials.CredentialRequest request) {
+			labels.add(label);
+			return answers[Math.min(labels.size(), answers.length)-1].toCharArray();
+		}
+	}
+
+	/** the prompt provider keeps what it was answered for the JVM: drop it, and put the earlier prompter back */
+	private static void forgetPrompted(us.bringardner.parley.files.credentials.Credentials.Prompter before) {
+		us.bringardner.parley.files.credentials.Credentials.get("prompt").ifPresent(p -> {
+			if( p instanceof us.bringardner.parley.files.credentials.PromptCredentialProvider ) {
+				((us.bringardner.parley.files.credentials.PromptCredentialProvider) p).forget();
+			}
+		});
+		us.bringardner.parley.files.credentials.Credentials.setPrompter(before);
+	}
+
+	/** sudo -n is refused, so the password is asked for, once, and sudo -S takes it */
+	@Test
+	void aPasswordIsAskedForWhenTheServerWantsOne() throws Exception {
+		Asker asker = new Asker(PW);
+		us.bringardner.parley.files.credentials.Credentials.Prompter before = us.bringardner.parley.files.credentials.Credentials.getPrompter();
+		us.bringardner.parley.files.credentials.Credentials.setPrompter(asker);
+		SftpFileSourceFactory f = connectPw(null);
+		try {
+			assertEquals("top secret", read(f.elevated().createFileSource(SECRET)));
+			assertEquals(1, asker.labels.size(), asker.labels.toString());
+			assertTrue(asker.labels.get(0).contains(PW_USER), asker.labels.get(0));
+			// (the person's own side is still refused; more channels of the elevated side need no new question)
+			assertThrows(IOException.class, () -> f.createFileSource(SECRET).exists());
+			for(int i = 0; i < 3; i++) {
+				assertEquals("top secret", read(f.elevated().createFileSource(SECRET)));
+			}
+			assertEquals(1, asker.labels.size());
+		} finally {
+			f.disConnect();
+			forgetPrompted(before);
+		}
+	}
+
+	/** with the setting elevatePassword nothing is asked */
+	@Test
+	void theElevatePasswordSettingIsNotAsked() throws Exception {
+		Asker asker = new Asker("never used");
+		us.bringardner.parley.files.credentials.Credentials.Prompter before = us.bringardner.parley.files.credentials.Credentials.getPrompter();
+		us.bringardner.parley.files.credentials.Credentials.setPrompter(asker);
+		SftpFileSourceFactory f = connectPw(PW);
+		try {
+			assertEquals("top secret", read(f.elevated().createFileSource(SECRET)));
+			assertEquals(0, asker.labels.size());
+		} finally {
+			f.disConnect();
+			forgetPrompted(before);
+		}
+	}
+
+	/** a wrong password is asked for again, three times in all, and then it says so */
+	@Test
+	void aWrongPasswordIsAskedForThreeTimes() throws Exception {
+		Asker asker = new Asker("wrong");
+		us.bringardner.parley.files.credentials.Credentials.Prompter before = us.bringardner.parley.files.credentials.Credentials.getPrompter();
+		us.bringardner.parley.files.credentials.Credentials.setPrompter(asker);
+		SftpFileSourceFactory f = connectPw(null);
+		try {
+			IOException e = assertThrows(IOException.class, () -> f.elevated());
+			assertEquals(3, asker.labels.size(), String.valueOf(e));
+			assertTrue(e.getMessage().contains("3 incorrect password attempts"), e.getMessage());
+			assertFalse(e.getMessage().contains("wrong"), "the password is not in the message");
+		} finally {
+			f.disConnect();
+			forgetPrompted(before);
+		}
+	}
 }
