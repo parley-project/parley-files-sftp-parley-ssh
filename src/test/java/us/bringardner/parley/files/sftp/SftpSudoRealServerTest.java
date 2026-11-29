@@ -212,4 +212,30 @@ public class SftpSudoRealServerTest {
 			forgetPrompted(before);
 		}
 	}
+
+	private static final String NOSUDO_USER = System.getProperty("parley.sudo.nosudo.user");
+	private static final String NOSUDO_PW = System.getProperty("parley.sudo.nosudo.password", "x");
+
+	/** a user sudo does not allow at all (not in sudoers) is told what sudo says, not "incorrect password" */
+	@Test
+	void aUserNotInSudoersIsToldSo() throws Exception {
+		assumeTrue(PW_PORT != null && PW_KEY != null && NOSUDO_USER != null, "no user outside sudoers given (parley.sudo.nosudo.user)");
+		SftpFileSourceFactory f = new SftpFileSourceFactory();
+		f.setHost("127.0.0.1");
+		f.setPort(Integer.parseInt(PW_PORT));
+		f.setUser(NOSUDO_USER);
+		f.setPrivateKeyFileName(PW_KEY);
+		f.setStrictHostKeyChecking("no");
+		f.setImplementation("parley");
+		f.setElevate("true");
+		f.setElevatePassword(NOSUDO_PW);
+		assertTrue(f.connect());
+		try {
+			IOException e = assertThrows(IOException.class, () -> f.elevated());
+			assertTrue(e.getMessage().contains("may not run sudo"), e.getMessage());
+			assertFalse(e.getMessage().contains(NOSUDO_PW+"\n"), "the password is not in the message");
+		} finally {
+			f.disConnect();
+		}
+	}
 }
