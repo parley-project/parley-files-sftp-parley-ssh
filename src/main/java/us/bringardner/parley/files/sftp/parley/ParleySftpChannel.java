@@ -138,6 +138,11 @@ class ParleySftpChannel extends AbstractSftpChannel {
 		call(path, () -> { sftp.setStat(path, SftpAttrs.NONE.withPermissions(mode & 07777)); return null; });
 	}
 
+	@Override
+	public long[] statVfs(String path) throws IOException {
+		return call(path, () -> sftp.statVfs(path));
+	}
+
 	/** lsetstat@openssh.com, when the server announced it. */
 	@Override
 	public boolean canSetLinkAttributes() throws IOException {
