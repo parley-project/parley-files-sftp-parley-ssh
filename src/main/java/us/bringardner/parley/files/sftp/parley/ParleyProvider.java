@@ -46,7 +46,7 @@ public class ParleyProvider implements SshProvider {
 		boolean ok = false;
 		try {
 			if( s.isStrictHostKeyChecking() ) {
-				client.setHostKeyVerifier(new KnownHosts(SshFiles.local(SshProviders.knownHostsFile(s))));
+				client.setHostKeyVerifier(new KnownHosts(s.getKnownHostsSource() != null ? s.getKnownHostsSource() : SshFiles.local(SshProviders.knownHostsFile(s))));
 			} else {
 				client.setHostKeyVerifier(HostKeyVerifiers.acceptAll());
 			}
@@ -115,6 +115,8 @@ public class ParleyProvider implements SshProvider {
 		List<KeyPair> ret = new ArrayList<KeyPair>();
 		if( s.getPrivateKey() != null ) {
 			ret.add(SshKeyLoader.parse(new String(s.getPrivateKey(), StandardCharsets.US_ASCII), null));
+		} else if( s.getPrivateKeySource() != null ) {
+			ret.add(SshKeyLoader.load(s.getPrivateKeySource(), null));
 		} else if( s.getPrivateKeyFile() != null && !s.getPrivateKeyFile().isEmpty() ) {
 			ret.add(SshKeyLoader.load(SshFiles.local(s.getPrivateKeyFile()), null));
 		}
